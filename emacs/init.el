@@ -1059,14 +1059,31 @@ Output appears in the bottom panel; you can type program input there."
 (declare-function dape--config-from-string "dape")
 (declare-function dape--config-eval "dape")
 
+(declare-function dape-kill "dape")
+(declare-function dape--state-reason "dape")
+
+(defun my/debug-crashed-p ()
+  "Non-nil if the debugged program is stopped because it crashed."
+  (when-let* ((conn (dape--live-connection 'stopped t)))
+    (equal (dape--state-reason conn) "exception")))
+
 (defun my/debug-start-or-continue ()
-  "F5 like VS Code: continue a paused session, else build + debug this file."
+  "F5 like VS Code: continue a paused session, else build + debug this file.
+After a crash, F5 ends that session and builds + debugs again: continuing
+a crashed program only stops at the same crash again (on Apple silicon
+the crash is a trap instruction that lldb never steps past)."
   (interactive)
   (require 'dape)
-  (if (dape--live-connection 'parent t)
-      (call-interactively #'dape-continue)
-    (with-current-buffer (my/task-buffer)
-      (my/debug-start))))
+  (let ((conn (dape--live-connection 'parent t)))
+    (cond
+     ((and conn (my/debug-crashed-p))
+      (let ((buf (my/task-buffer)))
+        (message "F5: the program had crashed; building and debugging again")
+        (dape-kill conn (lambda (&rest _)
+                          (with-current-buffer buf (my/debug-start))))))
+     (conn (call-interactively #'dape-continue))
+     (t (with-current-buffer (my/task-buffer)
+          (my/debug-start))))))
 
 (defun my/debug-start ()
   "Build the current file's program, then start it in the debugger."
