@@ -15,7 +15,8 @@
 #                                LLVM only if Apple's clangd / lldb-dap are missing
 #   5. Fonts                     editor fonts: Hack (the one init.el uses,
 #                                see my/font), DejaVu Sans Mono, Ubuntu Mono,
-#                                JetBrains Mono, Noto Sans Mono, Liberation Mono;
+#                                JetBrains Mono, Noto Sans Mono, Liberation Mono,
+#                                Adwaita Mono, Source Code Pro, Ubuntu Sans Mono;
 #                                Symbols Nerd Font Mono (icons, the exact
 #                                version the icon package expects)
 #
@@ -148,6 +149,10 @@ font_cask font-jetbrains-mono "JetBrainsMono*"   "JetBrains Mono"
 font_cask font-noto-sans-mono "NotoSansMono[[]*" "Noto Sans Mono"
 # Also installs Liberation Sans and Liberation Serif (one package).
 font_cask font-liberation     "LiberationMono-*" "Liberation Mono"
+# GNOME's default since GNOME 48. Also installs Adwaita Sans (one package).
+font_cask font-adwaita        "AdwaitaMono-*"    "Adwaita Mono"
+font_cask font-source-code-pro "SourceCodePro*"  "Source Code Pro"
+font_cask font-ubuntu-sans-mono "UbuntuSansMono*" "Ubuntu Sans Mono"
 
 # Another copy of the icon font with the same name can hide this one, and
 # then new icons show as boxes with hex codes (e.g. collapsed folders).
