@@ -134,8 +134,8 @@
 ;; Installed by setup-mac.sh: "Hack", "DejaVu Sans Mono", "Ubuntu Mono",
 ;; "JetBrains Mono". On every Mac: "Menlo". Ubuntu Mono is drawn smaller;
 ;; give it a size of about 15.
-(defvar my/font "Hack")
-(defvar my/font-size 15)                ; points
+(defvar my/font "DejaVu Sans Mono")
+(defvar my/font-size 17)                ; points
 
 ;; Used when `my/font' isn't installed: the first one that is.
 (defvar my/font-fallbacks '("JetBrains Mono" "SF Mono" "Menlo"))
@@ -293,6 +293,25 @@
         (eglot-format-buffer)
       (error (message "Format on save skipped: %s" (error-message-string err))))))
 (add-hook 'before-save-hook #'my/format-on-save)
+;; Erlang (and .proto) ---------------------------------------------------
+;; Needs on your Mac:  brew install erlang rebar3
+;; and the `elp' language server (Meta's Erlang Language Platform) in ~/bin:
+;; github.com/WhatsApp/erlang-language-platform/releases
+;; ELP works from the project root (the folder with rebar.config).
+(use-package erlang
+  :ensure t
+  :mode (("\\.erl\\'" . erlang-mode)
+         ("\\.hrl\\'" . erlang-mode)
+         ("\\.escript\\'" . erlang-mode)
+         ("rebar\\.config\\'" . erlang-mode)
+         ("\\.app\\.src\\'" . erlang-mode))
+  :hook (erlang-mode . eglot-ensure))
+
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs
+               '(erlang-mode . ("elp" "server"))))
+
+(use-package protobuf-mode :ensure t)   ; .proto files
 
 ;; Diagnostics (errors / warnings from clangd) are shown by Flymake.
 (use-package flymake

@@ -12,6 +12,7 @@
 #   2. Homebrew                  the package manager for everything below
 #   3. Emacs+ (Emacs 31)         /Applications/Emacs.app
 #   4. Tools                     ripgrep (Cmd+Shift+F search);
+#                                Erlang: erlang, rebar3, erlang-language-platform (ELP);
 #                                LLVM only if Apple's clangd / lldb-dap are missing
 #   5. Fonts                     editor fonts: Hack (the one init.el uses,
 #                                see my/font), DejaVu Sans Mono, Ubuntu Mono,
@@ -116,6 +117,14 @@ fi
 step "Tools"
 command -v rg >/dev/null || brew install ripgrep
 ok "ripgrep ($(command -v rg))"
+
+# Erlang: the compiler (erlang), the build tool (rebar3) and Meta's language
+# server (erlang-language-platform, the `elp' command). Used by init.el's Erlang
+# block. On an Intel Mac, brew may build elp from source (slow).
+for formula in erlang rebar3 erlang-language-platform; do
+  brew_has "$formula" || brew install "$formula"
+  ok "$formula"
+done
 
 # clangd (code intelligence) and lldb-dap (debugger) come with Apple's tools.
 # init.el falls back to Homebrew's LLVM when they are missing.
