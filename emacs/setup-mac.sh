@@ -13,6 +13,8 @@
 #   3. Emacs+ (Emacs 31)         /Applications/Emacs.app
 #   4. Tools                     ripgrep (Cmd+Shift+F search);
 #                                Erlang: erlang, rebar3, erlang-language-platform (ELP);
+#                                Web: Node.js (if missing) and the language servers
+#                                for TypeScript, Angular and CSS (npm, global);
 #                                LLVM only if Apple's clangd / lldb-dap are missing
 #   5. Fonts                     editor fonts: Hack (the one init.el uses,
 #                                see my/font), DejaVu Sans Mono, Ubuntu Mono,
@@ -20,6 +22,8 @@
 #                                Adwaita Mono, Source Code Pro, Ubuntu Sans Mono;
 #                                Symbols Nerd Font Mono (icons, the exact
 #                                version the icon package expects)
+#   6. init.el fix               adds the Eat terminal fix to ~/.emacs.d/init.el
+#                                (Backspace leaving spaces), if it is missing
 #
 # Not here, because Emacs does it on its first start (takes 1-2 minutes):
 #   Emacs packages (from GNU ELPA / MELPA) and tree-sitter grammars.
@@ -126,6 +130,22 @@ for formula in erlang rebar3 erlang-language-platform; do
   ok "$formula"
 done
 
+# Web development (Nx / Angular / TypeScript / CSS): Node.js, then the language
+# servers init.el's web section starts through Eglot. Node from another
+# source (nvm, asdf, ...) is used as it is.
+command -v npm >/dev/null || brew install node
+ok "node ($(command -v node))"
+npm_packages=(typescript typescript-language-server @angular/language-server vscode-langservers-extracted prettier)
+npm_installed="$(npm ls -g --depth=0 --parseable 2>/dev/null || true)"
+npm_missing=()
+for pkg in "${npm_packages[@]}"; do
+  grep -q -- "/node_modules/$pkg\$" <<<"$npm_installed" || npm_missing+=("$pkg")
+done
+if [[ ${#npm_missing[@]} -gt 0 ]]; then
+  npm install -g "${npm_missing[@]}"
+fi
+ok "npm: ${npm_packages[*]}"
+
 # clangd (code intelligence) and lldb-dap (debugger) come with Apple's tools.
 # init.el falls back to Homebrew's LLVM when they are missing.
 missing=""
@@ -188,6 +208,42 @@ else
   note "Could not download the icon font. Emacs tries again on its first start."
 fi
 rm -f "$tmp"
+
+# --- 6. init.el fix: Eat terminal -----------------------------------------------
+step "init.el: Eat terminal fix"
+# Eat's terminal description has to be built once, or Backspace at the zsh
+# prompt leaves extra spaces. This block does it on first use. It is added
+# just above the last line of init.el, once.
+INIT_EL="$HOME/.emacs.d/init.el"
+EAT_MARKER=';; Eat terminal description (terminfo)'
+if [[ ! -f "$INIT_EL" ]]; then
+  note "No $INIT_EL yet; run this script again after copying your .emacs.d folder."
+elif grep -qF "$EAT_MARKER" "$INIT_EL"; then
+  ok "already in init.el"
+elif ! grep -q '^;;; init.el ends here' "$INIT_EL"; then
+  note "init.el has no ';;; init.el ends here' line, so nothing was added."
+else
+  snip="$(mktemp)"
+  cat > "$snip" <<'ELISP'
+;; Eat terminal description (terminfo): build it once on this Mac, or
+;; Backspace at the zsh prompt leaves extra spaces.
+(with-eval-after-load 'eat
+  (unless (file-expand-wildcards
+           (expand-file-name "terminfo/*/eat-truecolor" eat-term-terminfo-directory))
+    (ignore-errors (eat-compile-terminfo))))
+ELISP
+  tmp="$(mktemp)"
+  awk -v file="$snip" '
+    /^;;; init.el ends here/ && !done {
+      while ((getline line < file) > 0) print line
+      print ""
+      done = 1
+    }
+    { print }' "$INIT_EL" > "$tmp"
+  cat "$tmp" > "$INIT_EL"
+  rm -f "$snip" "$tmp"
+  ok "added to init.el (quit and reopen Emacs if it is running)"
+fi
 
 # --- Done ---------------------------------------------------------------------
 step "Done"

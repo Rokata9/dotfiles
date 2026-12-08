@@ -1,4 +1,4 @@
-;;; init.el --- VS Code-like Emacs for C / C++ / assembly on macOS  -*- lexical-binding: t; -*-
+;;; init.el --- VS Code-like Emacs for C / C++ / Erlang / Web on macOS  -*- lexical-binding: t; -*-
 ;;
 ;; Target: GNU Emacs 31.1 from emacs-plus (Homebrew) on macOS.
 ;;
@@ -135,7 +135,7 @@
 ;; "JetBrains Mono". On every Mac: "Menlo". Ubuntu Mono is drawn smaller;
 ;; give it a size of about 15.
 (defvar my/font "DejaVu Sans Mono")
-(defvar my/font-size 17)                ; points
+(defvar my/font-size 14)                ; points
 
 ;; Used when `my/font' isn't installed: the first one that is.
 (defvar my/font-fallbacks '("JetBrains Mono" "SF Mono" "Menlo"))
@@ -828,18 +828,129 @@ Without this, the explorer closes every buffer visiting a moved file."
   (advice-add 'treemacs-move-file :around #'my/explorer-keep-buffers))
 
 
-;; Terminal in the project root, in the bottom panel. Like VS Code's Ctrl+`:
-;; opens it (or jumps to it); pressed inside the terminal, hides it.
+;; Terminal in the project root, in the bottom panel, with a VS Code-style
+;; list of open terminals docked to its right (side . bottom, slot . 1).
+(declare-function eat "eat")
 (declare-function eat-project "eat")
 
-(defun my/terminal-toggle ()
-  "Ctrl+`: show the project terminal, or hide it when you are in it."
+(defconst my/terminal-list-buffer "*Terminals*")
+(defvar my/terminal-active nil "Most recently active eat terminal buffer.")
+
+(add-to-list 'display-buffer-alist
+             `(,(regexp-quote my/terminal-list-buffer)
+               (display-buffer-in-side-window)
+               (side . bottom)
+               (slot . 1)
+               (window-width . 26)
+               (window-parameters . ((no-other-window . t)
+                                     (no-delete-other-windows . t)))))
+
+(defun my/terminal-buffers ()
+  "Return all live `eat-mode' buffers, oldest first."
+  (reverse
+   (seq-filter (lambda (b)
+                 (with-current-buffer b (derived-mode-p 'eat-mode)))
+               (buffer-list))))
+
+(defun my/terminal-new ()
+  "Open a new `eat' terminal in the current project root and refresh the list."
   (interactive)
-  (if (derived-mode-p 'eat-mode)
-      (if (window-parameter nil 'window-side)
-          (delete-window)               ; hide the bottom panel
-        (quit-window))                  ; terminal in a normal window
-    (eat-project)))
+  (let* ((proj (project-current))
+         (default-directory (if proj (project-root proj) default-directory))
+         (current-prefix-arg '(4))) ; force a new eat instance instead of reusing
+    (call-interactively #'eat)
+    (setq my/terminal-active (current-buffer))
+    (my/terminal-list-show)))
+
+(defun my/terminal-select (buf)
+  "Switch the bottom terminal pane to BUF."
+  (when (buffer-live-p buf)
+    (setq my/terminal-active buf)
+    (pop-to-buffer buf)
+    (my/terminal-list-refresh)))
+
+(defun my/terminal-kill (buf)
+  "Kill terminal buffer BUF without confirmation and refresh the list."
+  (when (buffer-live-p buf)
+    (when-let* ((proc (get-buffer-process buf)))
+      (set-process-query-on-exit-flag proc nil))
+    (kill-buffer buf)
+    (my/terminal-list-refresh)))
+
+(define-derived-mode my/terminal-list-mode special-mode "Terminals"
+  "Sidebar listing open `eat' terminals, like VS Code."
+  (setq-local truncate-lines t
+              cursor-type nil
+              mode-line-format nil))
+
+(defun my/terminal-list-refresh (&rest _)
+  "Redraw the `*Terminals*' sidebar."
+  (when-let* ((buf (get-buffer my/terminal-list-buffer)))
+    (with-current-buffer buf
+      (let ((inhibit-read-only t)
+            (terms (my/terminal-buffers)))
+        (erase-buffer)
+        (insert (propertize " TERMINALS  " 'face 'bold))
+        (insert-text-button "[+]"
+                            'action (lambda (_) (my/terminal-new))
+                            'follow-link t
+                            'help-echo "New terminal")
+        (insert "\n" (make-string 24 ?─) "\n")
+        (if (null terms)
+            (insert (propertize " (none)\n" 'face 'shadow))
+          (dolist (tbuf terms)
+            (let* ((active (eq tbuf my/terminal-active))
+                   (name (string-remove-prefix "*" (string-remove-suffix "*" (buffer-name tbuf))))
+                   (label (truncate-string-to-width name 18 nil nil "…")))
+              (insert (if active " ▸ " "   "))
+              (insert-text-button label
+                                  'action (lambda (_) (my/terminal-select tbuf))
+                                  'follow-link t
+                                  'face (if active 'bold 'default))
+              (insert (make-string (max 1 (- 20 (length label))) ?\s))
+              (insert-text-button "×"
+                                  'action (lambda (_) (my/terminal-kill tbuf))
+                                  'follow-link t
+                                  'face 'shadow
+                                  'help-echo "Kill terminal")
+              (insert "\n"))))))))
+
+(defun my/terminal-list-show ()
+  "Display the `*Terminals*' sidebar next to the bottom terminal."
+  (let ((buf (get-buffer-create my/terminal-list-buffer)))
+    (with-current-buffer buf
+      (unless (derived-mode-p 'my/terminal-list-mode)
+        (my/terminal-list-mode)))
+    (my/terminal-list-refresh)
+    (display-buffer buf)))
+
+(defun my/bottom-panel-windows ()
+  "Return all windows currently in the bottom side panel."
+  (seq-filter (lambda (w) (eq (window-parameter w 'window-side) 'bottom))
+              (window-list)))
+
+(defun my/terminal-toggle ()
+  "Ctrl+` / Cmd+Shift+T: toggle the terminal and its right-hand list."
+  (interactive)
+  (if (or (derived-mode-p 'eat-mode)
+          (derived-mode-p 'my/terminal-list-mode))
+      (mapc #'delete-window (my/bottom-panel-windows))
+    (let ((target (or (and (buffer-live-p my/terminal-active) my/terminal-active)
+                      (car (my/terminal-buffers)))))
+      (if target
+          (pop-to-buffer target)
+        (eat-project)
+        (setq my/terminal-active (current-buffer)))
+      (my/terminal-list-show))))
+
+(add-hook 'eat-mode-hook
+          (lambda ()
+            (setq my/terminal-active (current-buffer))
+            (my/terminal-list-refresh)))
+(add-hook 'kill-buffer-hook
+          (lambda ()
+            (when (derived-mode-p 'eat-mode)
+              (run-at-time 0 nil #'my/terminal-list-refresh))))
 
 (keymap-global-set "C-`" #'my/terminal-toggle)        ; Ctrl+`
 
@@ -1439,15 +1550,18 @@ and C++ const like a keyword."
                (side . bottom) (slot . 0) (window-height . 0.3)))
 
 (defun my/panel-toggle ()
-  "Cmd+J like VS Code: hide or show the bottom panel."
+  "Cmd+J like VS Code: hide or show the entire bottom panel (including `*Terminals*')."
   (interactive)
-  (if-let* ((win (window-with-parameter 'window-side 'bottom)))
-      (delete-window win)
+  (if-let* ((wins (my/bottom-panel-windows)))
+      (mapc #'delete-window wins)
     (if-let* ((buf (seq-find (lambda (b)
                                (string-match-p my/panel-regexp (buffer-name b)))
                              (buffer-list))))
-        (display-buffer buf)
-      (call-interactively #'eat-project))))
+        (progn
+          (display-buffer buf)
+          (when (with-current-buffer buf (derived-mode-p 'eat-mode))
+            (my/terminal-list-show)))
+      (my/terminal-toggle))))
 (keymap-global-set "s-j" #'my/panel-toggle)
 
 ;; Icons. They come from the font "Symbols Nerd Font Mono". An older copy
@@ -1553,7 +1667,7 @@ and C++ const like a keyword."
         (lambda () (seq-filter #'buffer-file-name (buffer-list)))
         centaur-tabs-hide-tab-function (lambda (buf) (not (buffer-file-name buf))))
   (centaur-tabs-mode 1)
-  :hook ((treemacs-mode dired-mode eat-mode compilation-mode) . centaur-tabs-local-mode)
+  :hook ((treemacs-mode dired-mode eat-mode compilation-mode my/terminal-list-mode) . centaur-tabs-local-mode)
   :bind (("s-}" . centaur-tabs-forward)      ; Cmd+Shift+]  next tab
          ("s-{" . centaur-tabs-backward)     ; Cmd+Shift+[  previous tab
          ("s-w" . kill-current-buffer)))     ; Cmd+W        close tab
@@ -1614,5 +1728,86 @@ and C++ const like a keyword."
 ;; For x86 AT&T syntax (comments start with `#'), put this in the
 ;; project's .dir-locals.el:
 ;;   ((asm-mode . ((asm-comment-char . ?#))))
+
+;;;; 15. Web development: Nx / Angular / TypeScript / CSS ------------------------
+;; Needs Node.js and, once:
+;;   npm i -g typescript typescript-language-server @angular/language-server \
+;;            vscode-langservers-extracted
+;; typescript-language-server = TS / JS    ngserver = Angular templates
+;; vscode-css-language-server = CSS        (keep Node's PATH lines in ~/.zprofile)
+
+;; Grammars: use Emacs' own list; only fill in what it lacks.
+(with-eval-after-load 'treesit
+  (dolist (g '((typescript "https://github.com/tree-sitter/tree-sitter-typescript"
+                           "v0.23.2" "typescript/src")
+               (tsx "https://github.com/tree-sitter/tree-sitter-typescript"
+                    "v0.23.2" "tsx/src")
+               (css "https://github.com/tree-sitter/tree-sitter-css")
+               (html "https://github.com/tree-sitter/tree-sitter-html")
+               (json "https://github.com/tree-sitter/tree-sitter-json")))
+    (unless (assq (car g) treesit-language-source-alist)
+      (push g treesit-language-source-alist))))
+
+(add-to-list 'auto-mode-alist '("\\.[cm]?js\\'" . js-ts-mode))
+(add-to-list 'auto-mode-alist '("\\.jsx\\'"     . tsx-ts-mode))
+(add-to-list 'auto-mode-alist '("\\.ts\\'"      . typescript-ts-mode))
+(add-to-list 'auto-mode-alist '("\\.tsx\\'"     . tsx-ts-mode))
+(add-to-list 'auto-mode-alist '("\\.css\\'"     . css-ts-mode))
+(add-to-list 'auto-mode-alist '("\\.scss\\'"    . css-ts-mode))
+(add-to-list 'auto-mode-alist '("\\.html\\'"    . html-ts-mode)) ; incl. Angular templates
+(add-to-list 'auto-mode-alist '("\\.json\\'"    . json-ts-mode))
+
+;; Language servers through Eglot (section 6).
+(dolist (hook '(js-ts-mode-hook
+                typescript-ts-mode-hook
+                tsx-ts-mode-hook
+                css-ts-mode-hook
+                html-ts-mode-hook))
+  (add-hook hook #'eglot-ensure))
+
+;; Indent guides in web modes too.
+(dolist (hook '(js-ts-mode-hook typescript-ts-mode-hook tsx-ts-mode-hook
+                css-ts-mode-hook html-ts-mode-hook json-ts-mode-hook))
+  (add-hook hook #'indent-bars-mode))
+
+;; Angular templates (*.component.html) need Angular's own server;
+;; fall back to vscode-html-language-server outside Angular / Nx projects.
+(defun my/html-server-contact (_interactive)
+  "Start ngserver in Angular/Nx projects, otherwise vscode-html-language-server."
+  (let ((ng-root (or (locate-dominating-file default-directory "angular.json")
+                     (locate-dominating-file default-directory "nx.json"))))
+    (if ng-root
+        (let ((modules (expand-file-name
+                        "node_modules"
+                        (or (locate-dominating-file default-directory "node_modules")
+                            ng-root))))
+          (list "ngserver" "--stdio"
+                "--tsProbeLocations" modules
+                "--ngProbeLocations" modules))
+      '("vscode-html-language-server" "--stdio"))))
+
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs
+               '((html-ts-mode :language-id "html") . my/html-server-contact)))
+
+;; Format-on-save for web files via Prettier (runs asynchronously).
+(use-package apheleia
+  :ensure t
+  :hook ((js-ts-mode typescript-ts-mode tsx-ts-mode
+          css-ts-mode html-ts-mode json-ts-mode) . apheleia-mode))
+
+;; Terminal for `npm start', `nx serve', ... : Cmd+Shift+T shows it in the
+;; bottom panel (in the project root), and hides it again from inside it.
+;; Hiding does not stop what runs in it: a dev server keeps going.
+(keymap-global-set "s-T" #'my/terminal-toggle)
+(with-eval-after-load 'eat
+  (keymap-set eat-semi-char-mode-map "s-T" #'my/terminal-toggle))
+
+;; Eat terminal description (terminfo): build it once on this Mac, or
+;; Backspace at the zsh prompt leaves extra spaces.
+(with-eval-after-load 'eat
+  (unless (file-expand-wildcards
+           (expand-file-name "terminfo/*/eat-truecolor" eat-term-terminfo-directory))
+    (ignore-errors (eat-compile-terminfo))))
 
 ;;; init.el ends here
