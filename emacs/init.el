@@ -127,8 +127,8 @@
   (editorconfig-mode 1)                 ; honour .editorconfig files
   (global-so-long-mode 1)               ; stay fast on huge one-line files
   :hook
-  (prog-mode . display-line-numbers-mode)
-  (prog-mode . hl-line-mode))
+  ((prog-mode html-ts-mode mhtml-mode) . display-line-numbers-mode)
+  ((prog-mode html-ts-mode mhtml-mode) . hl-line-mode))
 
 ;; Editor font. To switch, change the name below and restart Emacs.
 ;; Installed by setup-mac.sh: "Hack", "DejaVu Sans Mono", "Ubuntu Mono",
@@ -154,11 +154,113 @@
 ;;;; 4. VS Code muscle-memory keys ----------------------------------------------
 ;; More VS Code keys are bound in the sections below, next to their feature.
 
-(keymap-global-set "s-P"     #'execute-extended-command) ; Cmd+Shift+P  command palette
-(keymap-global-set "s-p"     #'project-find-file)        ; Cmd+P        quick open file
+(defun my/search-files ()
+  "Search files by name in the current project, or in the current folder."
+  (interactive)
+  (if (project-current)
+      (call-interactively #'project-find-file)
+    (call-interactively #'consult-find)))
+
+(keymap-global-set "s-P"     #'my/search-files)          ; Cmd+Shift+P  search files (all languages)
+(keymap-global-set "s-p"     #'my/search-files)          ; Cmd+P        quick open file
 (keymap-global-set "s-/"     #'comment-line)             ; Cmd+/        toggle comment
-(keymap-global-set "<f12>"   #'xref-find-definitions)    ; F12          go to definition
-(keymap-global-set "s-b"     #'xref-find-definitions)    ; Cmd+B        go to definition (Android Studio / IntelliJ)
+;; Context-aware Go to Definition (Cmd+B / F12 / Cmd+Click):
+;; - File paths in strings (templateUrl, styleUrls, #include, imports) -> open file
+;; - C / C++ / Erlang / TS / JS / Angular symbols -> LSP definition via Eglot/xref
+;; - Already on a definition -> declaration (.c <-> .h) or references (IntelliJ-style)
+;; - Angular component/directive tags in HTML -> fallback search for `selector:' in *.ts
+(declare-function eglot-find-declaration "eglot")
+(declare-function eglot-find-typeDefinition "eglot")
+(declare-function eglot-find-implementation "eglot")
+
+(defun my/string-file-at-point ()
+  "If point is inside a string naming an existing file, return its full path."
+  (let ((ppss (syntax-ppss)))
+    (when (nth 3 ppss)
+      (let* ((start (1+ (nth 8 ppss)))
+             (end (ignore-errors (1- (scan-sexps (nth 8 ppss) 1)))))
+        (when (and end (> end start))
+          (let* ((raw (string-trim (buffer-substring-no-properties start end)))
+                 (full (and (not (string-empty-p raw))
+                            (string-match-p "[/.]" raw)
+                            (expand-file-name raw default-directory))))
+            (when (and full (file-regular-p full))
+              full)))))))
+
+(defun my/xref-at-current-line-p (item)
+  "Non-nil if xref ITEM points to the current buffer and line."
+  (when-let* ((loc (xref-item-location item))
+              (file (xref-location-group loc))
+              (line (xref-location-line loc)))
+    (and buffer-file-name
+         (string= (file-truename file) (file-truename buffer-file-name))
+         (= line (line-number-at-pos)))))
+
+(defun my/angular-goto-component-at-point ()
+  "Jump to the Angular @Component/@Directive whose selector matches the symbol at point."
+  (when-let* ((sym (thing-at-point 'symbol t))
+              ((not (string-empty-p sym)))
+              (proj (project-current))
+              (root (expand-file-name (project-root proj)))
+              ((executable-find "rg")))
+    (let* ((pattern (format "selector\\s*:\\s*['\"`][^'\"`]*\\b%s\\b" (regexp-quote sym)))
+           (out (string-trim
+                 (shell-command-to-string
+                  (format "rg -n --no-heading --glob '*.ts' -e %s %s 2>/dev/null | head -n 1"
+                          (shell-quote-argument pattern)
+                          (shell-quote-argument root))))))
+      (when (string-match "\\`\\(.+\\):\\([0-9]+\\):" out)
+        (let ((file (match-string 1 out))
+              (line (string-to-number (match-string 2 out))))
+          (require 'xref)
+          (xref-push-marker-stack)
+          (find-file file)
+          (goto-char (point-min))
+          (forward-line (1- line))
+          t)))))
+
+(defun my/try-eglot-jump (fn)
+  "Call Eglot jump command FN; return non-nil if buffer or point changed."
+  (when (and (fboundp 'eglot-managed-p) (eglot-managed-p) (fboundp fn))
+    (let ((buf (current-buffer))
+          (pos (point)))
+      (ignore-errors (call-interactively fn))
+      (or (not (eq buf (current-buffer)))
+          (/= pos (point))))))
+
+(defun my/goto-definition ()
+  "Cmd+B / F12: context-aware jump to definition (file, symbol, component, or usages)."
+  (interactive)
+  (require 'xref)
+  (if-let* ((file (my/string-file-at-point)))
+      (progn
+        (xref-push-marker-stack)
+        (find-file file))
+    (let* ((backend (xref-find-backend))
+           (id (and backend (xref-backend-identifier-at-point backend)))
+           (defs (and id (ignore-errors (xref-backend-definitions backend id)))))
+      (cond
+       ;; Already sitting on the definition: jump to declaration (.c -> .h) or references.
+       ((and defs (= (length defs) 1) (my/xref-at-current-line-p (car defs)))
+        (unless (and (derived-mode-p 'c-mode 'c-ts-mode 'c++-mode 'c++-ts-mode)
+                     (my/try-eglot-jump #'eglot-find-declaration))
+          (xref-find-references id)))
+       ;; Normal definition found via LSP / xref.
+       (defs
+        (xref-find-definitions id))
+       ;; HTML / Angular template fallback: search for matching component/directive selector.
+       ((and (derived-mode-p 'web-mode 'html-ts-mode 'mhtml-mode)
+             (my/angular-goto-component-at-point)))
+       ;; Other LSP fallbacks (declaration, type definition, implementation).
+       ((or (my/try-eglot-jump #'eglot-find-declaration)
+            (my/try-eglot-jump #'eglot-find-typeDefinition)
+            (my/try-eglot-jump #'eglot-find-implementation)))
+       ;; Default fallback.
+       (t
+        (call-interactively #'xref-find-definitions))))))
+
+(keymap-global-set "<f12>"   #'my/goto-definition)       ; F12          go to definition
+(keymap-global-set "s-b"     #'my/goto-definition)       ; Cmd+B        go to definition (Android Studio / IntelliJ)
 (keymap-global-set "S-<f12>" #'xref-find-references)     ; Shift+F12    find references
 (keymap-global-set "s-["     #'xref-go-back)             ; Cmd+[        back to where you jumped from
 (keymap-global-set "s-]"     #'xref-go-forward)          ; Cmd+]        forward again
@@ -168,8 +270,8 @@
   "Cmd+click: go to the definition of the name under the mouse."
   (interactive "e")
   (mouse-set-point event)
-  (when (derived-mode-p 'prog-mode)
-    (call-interactively #'xref-find-definitions)))
+  (when (derived-mode-p 'prog-mode 'web-mode 'html-ts-mode 'mhtml-mode)
+    (my/goto-definition)))
 (keymap-global-set "s-<down-mouse-1>" #'ignore)          ; Cmd+click    go to definition
 (keymap-global-set "s-<mouse-1>"      #'my/goto-definition-at-click)
 ;; Cmd+Shift+B build, Ctrl+Option+N run, F5 debug: section 12.
@@ -1754,7 +1856,39 @@ and C++ const like a keyword."
 (add-to-list 'auto-mode-alist '("\\.tsx\\'"     . tsx-ts-mode))
 (add-to-list 'auto-mode-alist '("\\.css\\'"     . css-ts-mode))
 (add-to-list 'auto-mode-alist '("\\.scss\\'"    . css-ts-mode))
-(add-to-list 'auto-mode-alist '("\\.html\\'"    . html-ts-mode)) ; incl. Angular templates
+;; HTML / Angular templates: web-mode gives line numbers (derives from prog-mode),
+;; auto-closing tags on `>' (like VS Code), and Angular expression highlighting.
+(use-package web-mode
+  :ensure t
+  :mode ("\\.html\\'" . web-mode)
+  :custom
+  (web-mode-engines-alist '(("angular" . "\\.html\\'")))
+  (web-mode-enable-auto-closing t)
+  (web-mode-auto-close-style 2)         ; auto-close tag immediately on `>'
+  (web-mode-enable-auto-pairing t)
+  (web-mode-enable-current-element-highlight t)
+  (web-mode-markup-indent-offset 2)
+  (web-mode-css-indent-offset 2)
+  (web-mode-code-indent-offset 2)
+  :preface
+  (defun my/web-mode-setup ()
+    "Configure Angular syntax highlighting and avoid double auto-pairing."
+    (electric-pair-local-mode -1)
+    (font-lock-add-keywords
+     nil
+     '(;; Modern Angular control flow (@if, @else, @for, @switch, @defer, @let, ...)
+       ("@\\(?:if\\|else\\(?:[ \t]+if\\)?\\|for\\|empty\\|switch\\|case\\|default\\|defer\\|placeholder\\|loading\\|error\\|let\\)\\b"
+        . font-lock-keyword-face)
+       ;; Structural directives (*ngIf, *ngFor, ...)
+       ("\\*[A-Za-z_][A-Za-z0-9_-]*" . font-lock-keyword-face)
+       ;; Two-way / property / event bindings: [(ngModel)]=, [prop]=, (click)=
+       ("\\(\\[([A-Za-z0-9_.-]+)\\]\\)=" 1 font-lock-variable-name-face t)
+       ("\\(\\[[A-Za-z0-9_.-]+\\]\\)=" 1 font-lock-variable-name-face t)
+       ("\\(([A-Za-z0-9_.-]+)\\)=" 1 font-lock-function-name-face t)
+       ;; Template reference variables (#myInput)
+       ("[ \t]\\(#[A-Za-z_][A-Za-z0-9_-]*\\)" 1 font-lock-constant-face))
+     'append))
+  :hook (web-mode . my/web-mode-setup))
 (add-to-list 'auto-mode-alist '("\\.json\\'"    . json-ts-mode))
 
 ;; Language servers through Eglot (section 6).
@@ -1762,12 +1896,13 @@ and C++ const like a keyword."
                 typescript-ts-mode-hook
                 tsx-ts-mode-hook
                 css-ts-mode-hook
-                html-ts-mode-hook))
+                html-ts-mode-hook
+                web-mode-hook))
   (add-hook hook #'eglot-ensure))
 
 ;; Indent guides in web modes too.
 (dolist (hook '(js-ts-mode-hook typescript-ts-mode-hook tsx-ts-mode-hook
-                css-ts-mode-hook html-ts-mode-hook json-ts-mode-hook))
+                css-ts-mode-hook html-ts-mode-hook web-mode-hook json-ts-mode-hook))
   (add-hook hook #'indent-bars-mode))
 
 ;; Angular templates (*.component.html) need Angular's own server;
@@ -1788,13 +1923,14 @@ and C++ const like a keyword."
 
 (with-eval-after-load 'eglot
   (add-to-list 'eglot-server-programs
-               '((html-ts-mode :language-id "html") . my/html-server-contact)))
+               '(((html-ts-mode :language-id "html")
+                  (web-mode :language-id "html")) . my/html-server-contact)))
 
 ;; Format-on-save for web files via Prettier (runs asynchronously).
 (use-package apheleia
   :ensure t
   :hook ((js-ts-mode typescript-ts-mode tsx-ts-mode
-          css-ts-mode html-ts-mode json-ts-mode) . apheleia-mode))
+          css-ts-mode html-ts-mode web-mode json-ts-mode) . apheleia-mode))
 
 ;; Terminal for `npm start', `nx serve', ... : Cmd+Shift+T shows it in the
 ;; bottom panel (in the project root), and hides it again from inside it.
@@ -1809,5 +1945,48 @@ and C++ const like a keyword."
   (unless (file-expand-wildcards
            (expand-file-name "terminfo/*/eat-truecolor" eat-term-terminfo-directory))
     (ignore-errors (eat-compile-terminfo))))
+
+;;;; 16. Markdown (code + VS Code-style preview) --------------------------------
+;; `.md' files open in `gfm-mode' (GitHub-Flavored Markdown) with line numbers
+;; and native syntax highlighting inside fenced code blocks.
+;;   Cmd+Shift+V  toggle rendered preview (`markdown-view-mode', no external tools)
+;;   Cmd+K V      side-by-side live HTML preview (`markdown-live-preview-mode',
+;;                uses `pandoc' or `cmark' if installed)
+
+(defun my/markdown-setup ()
+  "Show line numbers and highlight current line in code mode; clean view in preview."
+  (let ((preview (derived-mode-p 'markdown-view-mode)))
+    (display-line-numbers-mode (if preview -1 1))
+    (hl-line-mode (if preview -1 1))
+    (visual-line-mode 1)
+    (variable-pitch-mode (if preview 1 -1))))
+
+(defun my/markdown-toggle-preview ()
+  "Cmd+Shift+V like VS Code: toggle between Markdown code and rendered preview."
+  (interactive)
+  (if (derived-mode-p 'markdown-view-mode)
+      (gfm-mode)
+    (markdown-view-mode)))
+
+(use-package markdown-mode
+  :ensure t
+  :mode (("README\\.md\\'" . gfm-mode)
+         ("\\.md\\'"       . gfm-mode)
+         ("\\.markdown\\'" . gfm-mode))
+  :custom
+  (markdown-fontify-code-blocks-natively t)
+  (markdown-header-scaling t)
+  (markdown-enable-math t)
+  (markdown-command (or (executable-find "pandoc")
+                        (executable-find "cmark")
+                        "markdown"))
+  :bind (:map markdown-mode-map
+              ("s-V" . my/markdown-toggle-preview)
+         :map markdown-view-mode-map
+              ("s-V" . my/markdown-toggle-preview))
+  :hook ((markdown-mode gfm-mode markdown-view-mode) . my/markdown-setup))
+
+(with-eval-after-load 'markdown-mode
+  (keymap-set my/cmd-k-map "v" #'markdown-live-preview-mode))
 
 ;;; init.el ends here
