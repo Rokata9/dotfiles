@@ -16,8 +16,8 @@
 #                                Web: Node.js (if missing) and the language servers
 #                                for TypeScript, Angular and CSS (npm, global);
 #                                LLVM only if Apple's clangd / lldb-dap are missing
-#   5. Fonts                     editor fonts: Hack (the one init.el uses,
-#                                see my/font), DejaVu Sans Mono, Ubuntu Mono,
+#   5. Fonts                     editor fonts: Fira Code + Victor Mono (used by
+#                                init.el), Hack, DejaVu Sans Mono, Ubuntu Mono,
 #                                JetBrains Mono, Noto Sans Mono, Liberation Mono,
 #                                Adwaita Mono, Source Code Pro, Ubuntu Sans Mono;
 #                                Symbols Nerd Font Mono (icons, the exact
@@ -164,11 +164,13 @@ fi
 
 # --- 5. Fonts -----------------------------------------------------------------
 step "Fonts"
-# Editor fonts. init.el uses Hack (`my/font'); the others are there to try.
+# Editor fonts. init.el uses Fira Code + Victor Mono; the others are there to try.
 font_cask() {   # font_cask CASK FILE-PATTERN NAME
   font_exists "$2" || brew install --cask "$1"
   ok "$3"
 }
+font_cask font-fira-code      "FiraCode*"        "Fira Code"
+font_cask font-victor-mono    "VictorMono*"      "Victor Mono"
 font_cask font-hack           "Hack-*"           "Hack"
 font_cask font-dejavu         "DejaVuSansMono*"  "DejaVu Sans Mono"
 font_cask font-ubuntu-mono    "UbuntuMono-*"     "Ubuntu Mono"

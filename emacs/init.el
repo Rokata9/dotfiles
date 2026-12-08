@@ -113,6 +113,7 @@
   (scroll-conservatively 101)           ; scroll smoothly, no half-screen jumps
   (read-process-output-max (* 1024 1024)) ; bigger reads from clangd = snappier LSP
   (enable-recursive-minibuffers t)
+  (enable-local-variables :all)         ; apply .dir-locals.el without prompting
   ;; M-x hides commands that don't apply to the current buffer.
   (read-extended-command-predicate #'command-completion-default-include-p)
   :config
@@ -131,21 +132,58 @@
   ((prog-mode html-ts-mode mhtml-mode) . hl-line-mode))
 
 ;; Editor font. To switch, change the name below and restart Emacs.
-;; Installed by setup-mac.sh: "Hack", "DejaVu Sans Mono", "Ubuntu Mono",
-;; "JetBrains Mono". On every Mac: "Menlo". Ubuntu Mono is drawn smaller;
-;; give it a size of about 15.
+;; Installed by setup-mac.sh: "Fira Code", "Victor Mono", "Hack",
+;; "DejaVu Sans Mono", "Ubuntu Mono", "JetBrains Mono". On every Mac: "Menlo".
 (defvar my/font "DejaVu Sans Mono")
+(defvar my/italic-font nil)             ; set to "Victor Mono" for cursive italics
 (defvar my/font-size 14)                ; points
 
 ;; Used when `my/font' isn't installed: the first one that is.
-(defvar my/font-fallbacks '("JetBrains Mono" "SF Mono" "Menlo"))
+(defvar my/font-fallbacks '("Ubuntu Sans Mono" "JetBrains Mono" "DejaVu Sans Mono" "SF Mono" "Menlo"))
+
+(defun my/apply-italic-font ()
+  "Use `my/italic-font' for cursive italics, or remove italic slant when nil."
+  (when (display-graphic-p)
+    (if (and my/italic-font
+             (find-font (font-spec :family my/italic-font)))
+        (dolist (face '(italic
+                        font-lock-comment-face
+                        font-lock-comment-delimiter-face
+                        font-lock-doc-face
+                        font-lock-keyword-face))
+          (when (facep face)
+            (set-face-attribute face nil
+                                :family my/italic-font
+                                :slant 'italic)))
+      (dolist (face (face-list))
+        (when (memq (face-attribute face :slant nil) '(italic oblique))
+          (set-face-attribute face nil :slant 'normal))))))
 
 (when (display-graphic-p)
   (when-let* ((font (seq-find (lambda (f) (find-font (font-spec :family f)))
                               (cons my/font my/font-fallbacks))))
     (set-face-attribute 'default nil :family font :height (* 10 my/font-size))
     ;; Code blocks in hover popups, Markdown, etc. use the same font.
-    (set-face-attribute 'fixed-pitch nil :family font)))
+    (set-face-attribute 'fixed-pitch nil :family font))
+  (my/apply-italic-font))
+
+;; Programming ligatures for Fira Code (==, ===, !=, ->, =>, >=, <=, ...).
+(use-package ligature
+  :ensure t
+  :config
+  (ligature-set-ligatures
+   'prog-mode
+   '("www" "**" "***" "**/" "*>" "*/" "\\\\" "\\\\\\" "{-" "::"
+     ":::" ":=" "!!" "!=" "!==" "-}" "----" "-->" "->" "->>"
+     "-<" "-<<" "-~" "#{" "#[" "##" "###" "####" "#(" "#?" "#_"
+     "#_(" ".-" ".=" ".." "..<" "..." "?=" "??" ";;" "/*" "/**"
+     "/=" "/==" "/>" "//" "///" "&&" "||" "||=" "|=" "|>" "^=" "$>"
+     "++" "+++" "+>" "=:=" "==" "===" "==>" "=>" "=>>" "<="
+     "=<<" "=/=" ">-" ">=" ">=>" ">>" ">>-" ">>=" ">>>" "<*"
+     "<*>" "<|" "<|>" "<$" "<$>" "<!--" "<-" "<--" "<->" "<+"
+     "<+>" "<=" "<==" "<=>" "<=<" "<>" "<<" "<<-" "<<=" "<<<"
+     "<~" "<~~" "</" "</>" "~@" "~-" "~>" "~~" "~~>" "%%"))
+  (global-ligature-mode 1))
 
 ;; Esc cancels things, like everywhere else on macOS (Emacs' own key: C-g).
 (keymap-global-set "<escape>" #'keyboard-escape-quit)
@@ -1568,6 +1606,7 @@ and C++ const like a keyword."
     (unless (memq theme custom-enabled-themes)
       (mapc #'disable-theme custom-enabled-themes)
       (load-theme theme t)))
+  (my/apply-italic-font)
   ;; macOS title bar text: dark on light themes, light on dark themes.
   (setf (alist-get 'ns-appearance default-frame-alist) appearance)
   (dolist (frame (frame-list))
@@ -1625,12 +1664,12 @@ and C++ const like a keyword."
 
 ;; Start screen with the keys you need first.
 (setq initial-scratch-message "\
-;; Cmd+O        open folder         Cmd+P        open file in project
-;; Cmd+Shift+P  command palette     Cmd+1        explorer
+;; Cmd+O        open folder         Cmd+Shift+P  search files
+;; Option+X     command palette     Cmd+1        explorer
 ;; Cmd+K F      close folder        File menu    Open Recent Folder
 ;; Cmd+B        go to definition    Cmd+[        go back
 ;; Ctrl+\\=`       terminal            Cmd+J        bottom panel
-;; Cmd+K Cmd+T  light / dark theme  Cmd+K Cmd+I  hover info at cursor
+;; Cmd+K Cmd+T  light / dark theme  Cmd+Shift+V  Markdown preview
 ;; F5           build + debug       Shift+F5     stop
 
 ")
