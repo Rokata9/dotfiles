@@ -1,0 +1,16 @@
+[
+  // Go to definition (JetBrains: Cmd+B)
+  { "key": "cmd+b", "command": "-workbench.action.toggleSidebarVisibility" },
+  { "key": "cmd+b", "command": "editor.action.revealDefinition",
+    "when": "editorHasDefinitionProvider && editorTextFocus && !isInEmbeddedEditor" },
+
+  // Sidebar toggle moves to Cmd+1 (JetBrains: Project window)
+  { "key": "cmd+1", "command": "-workbench.action.focusFirstEditorGroup" },
+  { "key": "cmd+1", "command": "workbench.action.toggleSidebarVisibility" },
+
+  // Back / forward on Cmd+Opt+Left/Right
+  { "key": "cmd+alt+left", "command": "-workbench.action.previousEditor" },
+  { "key": "cmd+alt+right", "command": "-workbench.action.nextEditor" },
+  { "key": "cmd+alt+left", "command": "workbench.action.navigateBack" },
+  { "key": "cmd+alt+right", "command": "workbench.action.navigateForward" }
+]
