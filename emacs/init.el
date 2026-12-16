@@ -434,9 +434,9 @@
       (error (message "Format on save skipped: %s" (error-message-string err))))))
 (add-hook 'before-save-hook #'my/format-on-save)
 ;; Erlang (and .proto) ---------------------------------------------------
-;; Needs on your Mac:  brew install erlang rebar3
-;; and the `elp' language server (Meta's Erlang Language Platform) in ~/bin:
-;; github.com/WhatsApp/erlang-language-platform/releases
+;; Needs on your Mac (setup-mac.sh installs them):
+;;   brew install erlang rebar3 erlang-language-platform
+;; `elp' is Meta's Erlang Language Platform (the language server).
 ;; ELP works from the project root (the folder with rebar.config).
 (use-package erlang
   :ensure t
@@ -1432,8 +1432,9 @@ the crash is a trap instruction that lldb never steps past)."
 ;;;; 13. VS Code look ----------------------------------------------------------
 
 ;; Colours. Both are Modus themes, built into Emacs.
-;;   Dark:  Modus Vivendi with One Dark colors (purple keywords, gold types,
-;;          blue functions, red declared names, green strings).
+;;   Dark:  Modus Vivendi with the colors of VS Code's "Dark 2026" theme
+;;          (red keywords, purple control flow, violet functions, teal types,
+;;          light blue strings, green numbers).
 ;;   Light: Modus Operandi, designed for high contrast and readability.
 ;; Cmd+K Cmd+T switches between them.
 (defvar my/theme-mode 'dark
@@ -1442,72 +1443,91 @@ the crash is a trap instruction that lldb never steps past)."
 (defvar my/dark-theme 'modus-vivendi)
 
 ;; Your code colors. Change a value, restart Emacs.
-;; Keywords (if, return, static, const): all one color, normal weight.
-;; Built-in types (int, void, long): see `my-c-builtin-type-face' below.
+;; Keywords (static, const, int, void, struct): one color, normal weight.
+;; Control flow in C (if, for, while, return, ...): its own color, dark theme.
 (defvar my/keyword-color "#a3144d")       ; light theme: dark pink
-(defvar my/keyword-color-dark "#c678dd")  ; dark theme: One Dark purple
+(defvar my/keyword-color-dark "#ff7b72")  ; dark theme: Dark 2026 red
+(defvar my/control-color-dark "#c586c0")  ; dark theme: Dark 2026 purple
 
 (setq modus-operandi-palette-overrides
       `((keyword      ,my/keyword-color)
         (variable-use fg-main)))        ; a name where it's used: plain text
 
-;; Dark theme: the colors of the One Dark screenshot.
+;; Dark theme: the colors of VS Code's "Dark 2026" (editor.background
+;; #121314, comments #8b949e, ...). Change a value, restart Emacs.
 (setq modus-vivendi-palette-overrides
       `(;; Background and text
-        (bg-main      "#191e22")
-        (fg-main      "#abb2bf")
-        (bg-dim       "#1f252a")        ; popups, inactive panes
-        (fg-dim       "#7f848e")
-        (cursor       "#528bff")
-        (bg-hl-line   "#22282e")        ; current line
-        (bg-region    "#3e4451")        ; selection
-        (bg-completion "#2c3440")       ; selected item in completion lists
-        (bg-paren-match "#3e4451")
+        (bg-main      "#121314")
+        (fg-main      "#bbbebf")
+        (bg-dim       "#191a1b")        ; popups, inactive panes, side bar
+        (fg-dim       "#8c8c8c")
+        (cursor       "#bbbebf")
+        (bg-hl-line   "#242526")        ; current line
+        (bg-region    "#245c73")        ; selection
+        (bg-completion "#245c73")       ; selected item in completion lists
+        (bg-paren-match "#1f3e4c")
         ;; Code
-        (keyword      ,my/keyword-color-dark) ; static, return, const
+        (keyword      ,my/keyword-color-dark) ; static, const, int, void, struct
         (builtin      ,my/keyword-color-dark)
-        (preprocessor ,my/keyword-color-dark) ; #include, #define
-        (type         "#e5c07b")        ; int, void, long, gboolean, struct names
-        (fnname       "#61afef")        ; a function where it's defined
-        (fnname-call  fg-main)          ; printf(...): plain text
-        (variable     "#e06c75")        ; a name where it's declared
-        (variable-use fg-main)          ; a name where it's used: plain text
-        (property     "#e06c75")        ; struct fields where declared
-        (string       "#98c379")
-        (constant     "#56b6c2")        ; NULL, true, enum values
-        (rx-backslash "#56b6c2")        ; \n inside strings
-        (comment      "#5c6370")
-        (docstring    "#7f848e")
+        (preprocessor ,my/control-color-dark) ; #include, #define
+        (type         "#4ec9b0")        ; size_t, struct names, typedef names
+        (fnname       "#d2a8ff")        ; a function where it's defined
+        (fnname-call  "#d2a8ff")        ; printf(...): colored too
+        (variable     fg-main)          ; names stay plain text
+        (variable-use fg-main)
+        (property     fg-main)
+        (property-use fg-main)
+        (string       "#a5d6ff")
+        (number       "#b5cea8")
+        (constant     "#569cd6")        ; NULL, true, false
+        (operator     "#ff7b72")        ; = + == && ->
+        (rx-backslash "#d7ba7d")        ; \n inside strings
+        (comment      "#8b949e")
+        (docstring    "#8b949e")
         ;; Line numbers: dim, on the editor background
-        (fg-line-number-inactive "#4b5263")
-        (fg-line-number-active   "#abb2bf")
+        (fg-line-number-inactive "#858889")
+        (fg-line-number-active   "#bbbebf")
         (bg-line-number-inactive bg-main)
         (bg-line-number-active   bg-hl-line)
         ;; Status bar and tabs
-        (bg-mode-line-active     "#2c323a")
-        (fg-mode-line-active     "#c8ccd0")
-        (border-mode-line-active "#2c323a")
-        (bg-mode-line-inactive   "#1f252a")
-        (fg-mode-line-inactive   "#7f848e")
-        (border-mode-line-inactive "#1f252a")
-        (bg-tab-bar     "#14181b")
+        (bg-mode-line-active     "#191a1b")
+        (fg-mode-line-active     "#bfbfbf")
+        (border-mode-line-active "#2a2b2c")
+        (bg-mode-line-inactive   "#191a1b")
+        (fg-mode-line-inactive   "#8c8c8c")
+        (border-mode-line-inactive "#2a2b2c")
+        (bg-tab-bar     "#191a1b")
         (bg-tab-current bg-main)
-        (bg-tab-other   "#14181b")))
+        (bg-tab-other   "#191a1b")))
 
 ;; Both themes.
 (face-spec-set 'font-lock-property-use-face ; p->age where used: plain text
                '((t :inherit unspecified :foreground unspecified))
                'face-override-spec)
 
-;; C / C++ built-in types (int, void, char, long, unsigned, ...):
-;;   light theme: keyword color, as they are keywords of the language;
-;;   dark theme:  type color (gold), like struct names and size_t,
-;;                as in the One Dark screenshot.
+;; Dark theme only: these three get their color directly, so they follow
+;; Dark 2026 even where the Modus palette has no entry for them.
+(face-spec-set 'font-lock-operator-face '((((background dark)) :foreground "#ff7b72"))
+               'face-override-spec)      ; = + == && ->
+(face-spec-set 'font-lock-number-face '((((background dark)) :foreground "#b5cea8"))
+               'face-override-spec)
+(face-spec-set 'font-lock-escape-face '((((background dark)) :foreground "#d7ba7d"))
+               'face-override-spec)      ; \n inside strings
+
+;; C / C++ built-in types (int, void, char, long, unsigned, ...) have the
+;; keyword color in both themes, as in VS Code. (size_t and struct names are
+;; types, not keywords: they keep the type color.)
 ;; (A hyphen, not a slash, in this name: tree-sitter rules reject "/".)
 (defface my-c-builtin-type-face
-  '((((background light)) :inherit font-lock-keyword-face)
-    (t :inherit font-lock-type-face))
+  '((t :inherit font-lock-keyword-face))
   "Face for C / C++ built-in type names such as int and void.")
+
+;; Control flow (if, else, for, while, do, switch, case, default, break,
+;; continue, return, goto): purple in the dark theme, keyword color in the light one.
+(defface my-c-control-face
+  `((((background dark)) :foreground ,my/control-color-dark)
+    (t :inherit font-lock-keyword-face))
+  "Control-flow keywords in C and C++.")
 
 (defvar c-ts-mode--type-keywords)
 (defconst my/c-type-keywords
@@ -1520,6 +1540,7 @@ int32_t, ... built-in types, but those are ordinary type names.")
 
 (defun my/c-types-as-keywords ()
   "Color int, void, char, unsigned, ... with `my-c-builtin-type-face',
+control flow (if, for, return, ...) with `my-c-control-face',
 and C++ const like a keyword."
   (let* ((lang (if (derived-mode-p 'c++-ts-mode) 'cpp 'c))
          (rules (treesit-font-lock-rules
@@ -1527,6 +1548,8 @@ and C++ const like a keyword."
                  `(((primitive_type) @my-c-builtin-type-face
                     (:match ,my/c-type-keywords @my-c-builtin-type-face))
                    [,@c-ts-mode--type-keywords] @my-c-builtin-type-face
+                   ["if" "else" "for" "while" "do" "switch" "case" "default"
+                    "break" "continue" "return" "goto"] @my-c-control-face
                    ,@(when (eq lang 'cpp)
                        '((type_qualifier) @font-lock-keyword-face))))))
     (if (fboundp 'treesit-add-font-lock-rules) ; Emacs 31
