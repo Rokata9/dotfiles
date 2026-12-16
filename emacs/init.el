@@ -1435,12 +1435,15 @@ the crash is a trap instruction that lldb never steps past)."
 
 ;;;; 13. VS Code look ----------------------------------------------------------
 
-;; Colours. Both are Modus themes, built into Emacs.
-;;   Dark:  Modus Vivendi with the colors of VS Code's "Dark 2026" theme
-;;          (blue keywords, violet functions, orange parameters, teal types,
-;;          light blue strings, green numbers, colored bracket pairs).
-;;   Light: Modus Operandi, designed for high contrast and readability.
-;; Cmd+K Cmd+T switches between them.
+;; Colours: Modus themes, built into Emacs, with several color schemes.
+;;   Dark 2026       VS Code's default dark theme (the startup scheme)
+;;   Modus Vivendi   the stock dark theme
+;;   Gruber Darker   warm yellow / green / brown, popular with C programmers
+;;   Handmade        tan and olive on near black (Casey Muratori's look)
+;;   Minimal dark    grey code; color only for comments, strings, functions
+;;   Modus Operandi  the light theme, designed for high contrast
+;; Cmd+K Cmd+T  pick a scheme (the choice is remembered)
+;; Cmd+K Cmd+N  next dark scheme       Cmd+K Cmd+L  light / dark
 (defvar my/theme-mode 'dark
   "Theme at startup: `light', `dark', or `system' (follow macOS appearance).")
 (defvar my/light-theme 'modus-operandi)
@@ -1503,24 +1506,196 @@ the crash is a trap instruction that lldb never steps past)."
         (bg-tab-current bg-main)
         (bg-tab-other   "#191a1b")))
 
+;; Color schemes. Pick one with Cmd+K Cmd+T. Each is a Modus palette
+;; (see the Dark 2026 one above) plus a few faces colored directly. The three
+;; below are approximations of the well-known looks, not the original packages.
+(defvar my/palette-dark-2026 modus-vivendi-palette-overrides
+  "The Dark 2026 palette set above.")
+
+(defun my/make-palette (c)
+  "Modus Vivendi palette from the plist C of core colors.
+Keys: :bg :fg :dim :muted :hl :region :cursor :keyword :preproc :type
+:function :call :variable :string :number :constant :operator :escape
+:comment :line-number. Colors left out fall back to :fg (:string for :escape)."
+  (let* ((fg (plist-get c :fg))
+         (bg (plist-get c :bg))
+         (dim (or (plist-get c :dim) bg))
+         (muted (or (plist-get c :muted) "#8c8c8c"))
+         (kw (or (plist-get c :keyword) fg))
+         (str (or (plist-get c :string) fg))
+         (com (or (plist-get c :comment) muted)))
+    `((bg-main ,bg) (fg-main ,fg) (bg-dim ,dim) (fg-dim ,muted)
+      (cursor ,(or (plist-get c :cursor) fg))
+      (bg-hl-line ,(plist-get c :hl))
+      (bg-region ,(plist-get c :region))
+      (bg-completion ,(plist-get c :region))
+      (bg-paren-match ,(plist-get c :region))
+      (keyword ,kw) (builtin ,kw)
+      (preprocessor ,(or (plist-get c :preproc) kw))
+      (type ,(or (plist-get c :type) fg))
+      (fnname ,(or (plist-get c :function) fg))
+      (fnname-call ,(or (plist-get c :call) fg))
+      (variable ,(or (plist-get c :variable) fg))
+      (variable-use fg-main)
+      (property ,(or (plist-get c :variable) fg))
+      (property-use fg-main)
+      (string ,str)
+      (number ,(or (plist-get c :number) fg))
+      (constant ,(or (plist-get c :constant) fg))
+      (operator ,(or (plist-get c :operator) fg))
+      (rx-backslash ,(or (plist-get c :escape) str))
+      (comment ,com) (docstring ,com)
+      (fg-line-number-inactive ,(or (plist-get c :line-number) muted))
+      (fg-line-number-active ,fg)
+      (bg-line-number-inactive bg-main)
+      (bg-line-number-active bg-hl-line)
+      (bg-mode-line-active ,dim) (fg-mode-line-active ,fg)
+      (border-mode-line-active ,dim)
+      (bg-mode-line-inactive ,dim) (fg-mode-line-inactive ,muted)
+      (border-mode-line-inactive ,dim)
+      (bg-tab-bar ,dim) (bg-tab-current bg-main) (bg-tab-other ,dim))))
+
+(defun my/scheme-from (label c &rest extra)
+  "Scheme plist: LABEL, the palette made from colors C, and the faces that
+follow it (operators, numbers, escapes), plus EXTRA keys."
+  (let ((fg (plist-get c :fg)))
+    `(:label ,label :base modus-vivendi :palette ,(my/make-palette c)
+      :operator ,(or (plist-get c :operator) fg)
+      :number ,(or (plist-get c :number) fg)
+      :escape ,(or (plist-get c :escape) (plist-get c :string) fg)
+      ,@extra)))
+
+;; Scheme keys: :label (name in the picker), :base (Modus theme), :palette,
+;; :operator :number :escape :param (colors set on those faces directly),
+;; :brackets (three colors for bracket pairs, or `none' for plain brackets).
+(defvar my/schemes
+  `((dark-2026
+     :label "Dark 2026 (VS Code)" :base ,my/dark-theme
+     :palette ,my/palette-dark-2026
+     :operator "#d4d4d4" :number "#b5cea8" :escape "#d7ba7d" :param "#ffa657"
+     :brackets ("#ffd700" "#da70d6" "#179fff"))
+    (modus-vivendi
+     :label "Modus Vivendi (stock)" :base ,my/dark-theme :palette nil)
+    (gruber-darker
+     ,@(my/scheme-from
+        "Gruber Darker"
+        '(:bg "#181818" :fg "#e4e4ef" :dim "#282828" :muted "#7f7f8c"
+          :hl "#282828" :region "#453d41" :cursor "#ffdd33"
+          :keyword "#ffdd33" :preproc "#95a99f" :type "#95a99f"
+          :function "#96a6c8" :variable "#95a99f" :string "#73c936"
+          :constant "#95a99f" :comment "#cc8c3c" :line-number "#52494e")
+        :brackets 'none))
+    (handmade
+     ,@(my/scheme-from
+        "Handmade (tan and olive)"
+        '(:bg "#161616" :fg "#cdaa7d" :dim "#1f1f1f" :muted "#7f7f7f"
+          :hl "#1f1f1f" :region "#191970" :cursor "#40ff40"
+          :keyword "#cd950c" :preproc "#dab98f" :type "#cdaa7d"
+          :function "#cdaa7d" :variable "#cdaa7d" :string "#6b8e23"
+          :constant "#6b8e23" :number "#6b8e23" :comment "#7f7f7f"
+          :line-number "#5a5a5a")
+        :brackets 'none))
+    (minimal
+     ,@(my/scheme-from
+        "Minimal dark (low color)"
+        '(:bg "#161616" :fg "#cfcfcf" :dim "#1d1d1d" :muted "#8a8a8a"
+          :hl "#1f1f1f" :region "#333c46" :cursor "#cfcfcf"
+          :function "#e2c08d" :string "#8fbf8f" :comment "#7d7d7d"
+          :line-number "#555555")
+        :brackets 'none))
+    (light
+     :label "Modus Operandi (light)" :base ,my/light-theme))
+  "Color schemes: (NAME . PLIST). See the keys above.")
+
+;; The dark scheme in use is remembered per Mac (not in dotfiles).
+(defvar my/scheme-file (locate-user-emacs-file "color-scheme.eld"))
+(defvar my/scheme nil "The color scheme in use now.")
+(defvar my/last-dark-scheme
+  (let ((name (ignore-errors
+                (with-temp-buffer
+                  (insert-file-contents my/scheme-file)
+                  (read (current-buffer))))))
+    (if (and (symbolp name) (not (eq name 'light)) (assq name my/schemes))
+        name
+      'dark-2026))
+  "The dark scheme Cmd+K Cmd+L and the macOS dark appearance go back to.")
+
+(defun my/scheme-faces (spec)
+  "Color the faces that follow scheme SPEC directly (dark schemes only).
+A face SPEC has no color for goes back to what the theme says."
+  (pcase-dolist (`(,face ,key) '((font-lock-operator-face :operator)
+                                 (font-lock-number-face   :number)
+                                 (font-lock-escape-face   :escape)
+                                 (eglot-semantic-parameter :param)))
+    (when (facep face)                  ; eglot loads later: see below
+      (face-spec-set face
+                     (when-let* ((color (plist-get spec key)))
+                       `((((background dark)) :foreground ,color)))
+                     'face-override-spec)))
+  (let ((brackets (plist-get spec :brackets)))
+    (dotimes (i 9)                      ; bracket depth 1 ... 9
+      (let ((face (intern (format "rainbow-delimiters-depth-%d-face" (1+ i)))))
+        (when (facep face)              ; the package loads later: see below
+          (face-spec-set face
+                         (cond ((consp brackets)
+                                `((((background dark))
+                                   :foreground ,(nth (% i 3) brackets))))
+                               ((eq brackets 'none)
+                                '((t :foreground unspecified))))
+                         'face-override-spec))))))
+
+(defun my/scheme-faces-refresh ()
+  "Color the faces of the scheme in use (also for packages loaded later)."
+  (my/scheme-faces (alist-get my/scheme my/schemes)))
+(with-eval-after-load 'eglot (my/scheme-faces-refresh))
+
+(defun my/scheme-apply (name)
+  "Switch to color scheme NAME (a key of `my/schemes')."
+  (let* ((spec (alist-get name my/schemes))
+         (base (plist-get spec :base))
+         (appearance (if (eq base my/light-theme) 'light 'dark)))
+    (unless spec (user-error "No color scheme %s" name))
+    (when (plist-member spec :palette)
+      (setq modus-vivendi-palette-overrides (plist-get spec :palette)))
+    (mapc #'disable-theme custom-enabled-themes)
+    ;; Modus reads its palette only when loaded: forget it, then load again.
+    (setq custom-known-themes (delq base custom-known-themes))
+    (load-theme base t)
+    (setq my/scheme name)
+    (my/scheme-faces spec)
+    (my/apply-italic-font)
+    ;; macOS title bar text: dark on light themes, light on dark themes.
+    (setf (alist-get 'ns-appearance default-frame-alist) appearance)
+    (dolist (frame (frame-list))
+      (set-frame-parameter frame 'ns-appearance appearance))
+    (unless (eq name 'light)
+      (setq my/last-dark-scheme name)
+      (ignore-errors
+        (with-temp-file my/scheme-file (prin1 name (current-buffer)))))))
+
+(defun my/color-scheme-select (name)
+  "Cmd+K Cmd+T like VS Code: pick a color scheme from the list."
+  (interactive
+   (let* ((names (mapcar (lambda (s) (cons (plist-get (cdr s) :label) (car s)))
+                         my/schemes))
+          (table (lambda (string pred action)
+                   (if (eq action 'metadata)
+                       '(metadata (display-sort-function . identity)) ; keep our order
+                     (complete-with-action action (mapcar #'car names) string pred)))))
+     (list (cdr (assoc (completing-read "Color scheme: " table nil t) names)))))
+  (my/scheme-apply name))
+
+(defun my/color-scheme-next ()
+  "Cmd+K Cmd+N: the next dark color scheme in the list."
+  (interactive)
+  (let* ((darks (seq-remove (lambda (name) (eq name 'light)) (mapcar #'car my/schemes)))
+         (from (if (memq my/scheme darks) my/scheme my/last-dark-scheme)))
+    (my/scheme-apply (or (cadr (memq from darks)) (car darks)))))
+
 ;; Both themes.
 (face-spec-set 'font-lock-property-use-face ; p->age where used: plain text
                '((t :inherit unspecified :foreground unspecified))
                'face-override-spec)
-
-;; Function parameters (a semantic token from clangd, see section 6).
-(with-eval-after-load 'eglot
-  (face-spec-set 'eglot-semantic-parameter '((((background dark)) :foreground "#ffa657"))
-                 'face-override-spec))
-
-;; Dark theme only: these three get their color directly, so they follow
-;; Dark 2026 even where the Modus palette has no entry for them.
-(face-spec-set 'font-lock-operator-face '((((background dark)) :foreground "#d4d4d4"))
-               'face-override-spec)      ; = + == && ->
-(face-spec-set 'font-lock-number-face '((((background dark)) :foreground "#b5cea8"))
-               'face-override-spec)
-(face-spec-set 'font-lock-escape-face '((((background dark)) :foreground "#d7ba7d"))
-               'face-override-spec)      ; \n inside strings
 
 ;; C / C++ built-in types (int, void, char, long, unsigned, ...) have the
 ;; keyword color in both themes, as in VS Code. (size_t and struct names are
@@ -1622,24 +1797,19 @@ and C++ const like a keyword."
     (with-eval-after-load feature (my/classic-ui-colors))))
 
 (defun my/apply-theme (appearance)
-  "Load the light or dark theme. APPEARANCE is `light' or `dark'."
-  (let ((theme (if (eq appearance 'light) my/light-theme my/dark-theme)))
-    (unless (memq theme custom-enabled-themes)
-      (mapc #'disable-theme custom-enabled-themes)
-      (load-theme theme t)))
-  (my/apply-italic-font)
-  ;; macOS title bar text: dark on light themes, light on dark themes.
-  (setf (alist-get 'ns-appearance default-frame-alist) appearance)
-  (dolist (frame (frame-list))
-    (set-frame-parameter frame 'ns-appearance appearance)))
+  "Load the light scheme, or the dark one in use. APPEARANCE: `light' or `dark'."
+  (my/scheme-apply (if (eq appearance 'light) 'light my/last-dark-scheme)))
 
 (defun my/theme-toggle ()
-  "Switch between the light and the dark theme."
+  "Cmd+K Cmd+L: switch between the light scheme and the last dark one."
   (interactive)
-  (my/apply-theme (if (memq my/light-theme custom-enabled-themes) 'dark 'light)))
+  (my/apply-theme (if (eq my/scheme 'light) 'dark 'light)))
 
-;; Cmd+K chords, like VS Code. Cmd+K Cmd+T = switch theme.
-(defvar-keymap my/cmd-k-map "s-t" #'my/theme-toggle)
+;; Cmd+K chords, like VS Code. Cmd+K Cmd+T = pick a color scheme.
+(defvar-keymap my/cmd-k-map
+  "s-t" #'my/color-scheme-select
+  "s-n" #'my/color-scheme-next
+  "s-l" #'my/theme-toggle)
 (keymap-global-set "s-k" my/cmd-k-map)
 
 (if (and (eq my/theme-mode 'system)
@@ -1690,7 +1860,7 @@ and C++ const like a keyword."
 ;; Cmd+K F      close folder        File menu    Open Recent Folder
 ;; Cmd+B        go to definition    Cmd+[        go back
 ;; Ctrl+\\=`       terminal            Cmd+J        bottom panel
-;; Cmd+K Cmd+T  light / dark theme  Cmd+Shift+V  Markdown preview
+;; Cmd+K Cmd+T  color scheme       Cmd+Shift+V  Markdown preview
 ;; F5           build + debug       Shift+F5     stop
 
 ")
@@ -1871,16 +2041,11 @@ and C++ const like a keyword."
 (keymap-set my/cmd-k-map "s-i" #'eldoc-mouse-pop-doc-at-cursor)
 (keymap-set my/cmd-k-map "f" #'my/close-folder)          ; Cmd+K F  close folder
 
-;; Colored bracket pairs, like VS Code: gold, orchid, blue, then again.
+;; Colored bracket pairs, like VS Code (colors: see `my/schemes').
 (use-package rainbow-delimiters
   :ensure t
   :hook (prog-mode . rainbow-delimiters-mode)
-  :config
-  (let ((colors '("#ffd700" "#da70d6" "#179fff")))
-    (dotimes (i 9)                      ; depth 1 ... 9
-      (face-spec-set (intern (format "rainbow-delimiters-depth-%d-face" (1+ i)))
-                     `((((background dark)) :foreground ,(nth (% i 3) colors)))
-                     'face-override-spec))))
+  :config (my/scheme-faces-refresh))     ; colors come from the color scheme
 
 ;; Thin indent guides, like VS Code.
 (use-package indent-bars
