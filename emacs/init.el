@@ -385,11 +385,12 @@
 ;; quick fixes, inlay hints and formatting for C / C++.
 
 ;; Semantic highlighting (clangd coloring code by meaning, new in Emacs 31):
-;; off, so code colors come from one place, the theme setup in section 13.
-;; When on, clangd paints over it: every use of a variable gets colored,
-;; a static local variable gets the keyword color, calls get colored.
-;; Like VS Code's "editor.semanticHighlighting.enabled". t = on.
-(defvar my/semantic-highlighting nil)
+;; on, but only for parameters: orange in the dark theme, like VS Code. All
+;; other colors come from the theme setup in section 13. Each kind added to
+;; `eglot-semantic-token-types' below is painted by clangd over those colors:
+;; "variable" colors every use of a variable, a static local variable gets the
+;; keyword color, calls get colored. nil = semantic highlighting off.
+(defvar my/semantic-highlighting t)
 
 (use-package eglot
   :ensure nil
@@ -411,6 +412,9 @@
   ;; No JSON logging = less work per message. To debug Eglot itself,
   ;; delete this line and use M-x eglot-events-buffer.
   (eglot-events-buffer-config '(:size 0 :format full))
+  ;; Which semantic token kinds clangd may paint (see above).
+  (eglot-semantic-token-types '("parameter"))
+  (eglot-semantic-token-modifiers nil)
   :config
   (my/setup-dev-tools)
   (add-to-list 'eglot-server-programs
@@ -1433,8 +1437,8 @@ the crash is a trap instruction that lldb never steps past)."
 
 ;; Colours. Both are Modus themes, built into Emacs.
 ;;   Dark:  Modus Vivendi with the colors of VS Code's "Dark 2026" theme
-;;          (red keywords, purple control flow, violet functions, teal types,
-;;          light blue strings, green numbers).
+;;          (blue keywords, violet functions, orange parameters, teal types,
+;;          light blue strings, green numbers, colored bracket pairs).
 ;;   Light: Modus Operandi, designed for high contrast and readability.
 ;; Cmd+K Cmd+T switches between them.
 (defvar my/theme-mode 'dark
@@ -1443,11 +1447,10 @@ the crash is a trap instruction that lldb never steps past)."
 (defvar my/dark-theme 'modus-vivendi)
 
 ;; Your code colors. Change a value, restart Emacs.
-;; Keywords (static, const, int, void, struct): one color, normal weight.
-;; Control flow in C (if, for, while, return, ...): its own color, dark theme.
+;; Keywords (if, return, static, const, int, void, #include): all one color,
+;; normal weight.
 (defvar my/keyword-color "#a3144d")       ; light theme: dark pink
-(defvar my/keyword-color-dark "#ff7b72")  ; dark theme: Dark 2026 red
-(defvar my/control-color-dark "#c586c0")  ; dark theme: Dark 2026 purple
+(defvar my/keyword-color-dark "#569cd6")  ; dark theme: Dark 2026 blue
 
 (setq modus-operandi-palette-overrides
       `((keyword      ,my/keyword-color)
@@ -1458,7 +1461,7 @@ the crash is a trap instruction that lldb never steps past)."
 (setq modus-vivendi-palette-overrides
       `(;; Background and text
         (bg-main      "#121314")
-        (fg-main      "#bbbebf")
+        (fg-main      "#c9d1d9")
         (bg-dim       "#191a1b")        ; popups, inactive panes, side bar
         (fg-dim       "#8c8c8c")
         (cursor       "#bbbebf")
@@ -1467,9 +1470,9 @@ the crash is a trap instruction that lldb never steps past)."
         (bg-completion "#245c73")       ; selected item in completion lists
         (bg-paren-match "#1f3e4c")
         ;; Code
-        (keyword      ,my/keyword-color-dark) ; static, const, int, void, struct
+        (keyword      ,my/keyword-color-dark) ; if, return, static, int, void
         (builtin      ,my/keyword-color-dark)
-        (preprocessor ,my/control-color-dark) ; #include, #define
+        (preprocessor ,my/keyword-color-dark) ; #include, #define
         (type         "#4ec9b0")        ; size_t, struct names, typedef names
         (fnname       "#d2a8ff")        ; a function where it's defined
         (fnname-call  "#d2a8ff")        ; printf(...): colored too
@@ -1480,7 +1483,7 @@ the crash is a trap instruction that lldb never steps past)."
         (string       "#a5d6ff")
         (number       "#b5cea8")
         (constant     "#569cd6")        ; NULL, true, false
-        (operator     "#ff7b72")        ; = + == && ->
+        (operator     "#d4d4d4")        ; = + == && ->  (almost plain text)
         (rx-backslash "#d7ba7d")        ; \n inside strings
         (comment      "#8b949e")
         (docstring    "#8b949e")
@@ -1505,9 +1508,14 @@ the crash is a trap instruction that lldb never steps past)."
                '((t :inherit unspecified :foreground unspecified))
                'face-override-spec)
 
+;; Function parameters (a semantic token from clangd, see section 6).
+(with-eval-after-load 'eglot
+  (face-spec-set 'eglot-semantic-parameter '((((background dark)) :foreground "#ffa657"))
+                 'face-override-spec))
+
 ;; Dark theme only: these three get their color directly, so they follow
 ;; Dark 2026 even where the Modus palette has no entry for them.
-(face-spec-set 'font-lock-operator-face '((((background dark)) :foreground "#ff7b72"))
+(face-spec-set 'font-lock-operator-face '((((background dark)) :foreground "#d4d4d4"))
                'face-override-spec)      ; = + == && ->
 (face-spec-set 'font-lock-number-face '((((background dark)) :foreground "#b5cea8"))
                'face-override-spec)
@@ -1522,13 +1530,6 @@ the crash is a trap instruction that lldb never steps past)."
   '((t :inherit font-lock-keyword-face))
   "Face for C / C++ built-in type names such as int and void.")
 
-;; Control flow (if, else, for, while, do, switch, case, default, break,
-;; continue, return, goto): purple in the dark theme, keyword color in the light one.
-(defface my-c-control-face
-  `((((background dark)) :foreground ,my/control-color-dark)
-    (t :inherit font-lock-keyword-face))
-  "Control-flow keywords in C and C++.")
-
 (defvar c-ts-mode--type-keywords)
 (defconst my/c-type-keywords
   (regexp-opt '("void" "char" "short" "int" "long" "float" "double"
@@ -1540,7 +1541,6 @@ int32_t, ... built-in types, but those are ordinary type names.")
 
 (defun my/c-types-as-keywords ()
   "Color int, void, char, unsigned, ... with `my-c-builtin-type-face',
-control flow (if, for, return, ...) with `my-c-control-face',
 and C++ const like a keyword."
   (let* ((lang (if (derived-mode-p 'c++-ts-mode) 'cpp 'c))
          (rules (treesit-font-lock-rules
@@ -1548,8 +1548,6 @@ and C++ const like a keyword."
                  `(((primitive_type) @my-c-builtin-type-face
                     (:match ,my/c-type-keywords @my-c-builtin-type-face))
                    [,@c-ts-mode--type-keywords] @my-c-builtin-type-face
-                   ["if" "else" "for" "while" "do" "switch" "case" "default"
-                    "break" "continue" "return" "goto"] @my-c-control-face
                    ,@(when (eq lang 'cpp)
                        '((type_qualifier) @font-lock-keyword-face))))))
     (if (fboundp 'treesit-add-font-lock-rules) ; Emacs 31
@@ -1872,6 +1870,17 @@ and C++ const like a keyword."
   :custom (eldoc-mouse-idle-time 0.4))
 (keymap-set my/cmd-k-map "s-i" #'eldoc-mouse-pop-doc-at-cursor)
 (keymap-set my/cmd-k-map "f" #'my/close-folder)          ; Cmd+K F  close folder
+
+;; Colored bracket pairs, like VS Code: gold, orchid, blue, then again.
+(use-package rainbow-delimiters
+  :ensure t
+  :hook (prog-mode . rainbow-delimiters-mode)
+  :config
+  (let ((colors '("#ffd700" "#da70d6" "#179fff")))
+    (dotimes (i 9)                      ; depth 1 ... 9
+      (face-spec-set (intern (format "rainbow-delimiters-depth-%d-face" (1+ i)))
+                     `((((background dark)) :foreground ,(nth (% i 3) colors)))
+                     'face-override-spec))))
 
 ;; Thin indent guides, like VS Code.
 (use-package indent-bars
